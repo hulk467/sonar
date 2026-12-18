@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonar</title>
+<meta name="description" content="Hoparlör ve mikrofonla çalışan tarayıcı sonarı: yankıların uzaklığını zamana göre gösterir.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16191c;--panel:#1f2428;--line:#2e353b;--ink:#f2f4f5;--mute:#98a2ab;--red:#e8251a;--steel:#d5dbe0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+h1,h2{font-family:"Inter Tight",Inter,system-ui,sans-serif;line-height:1.05;margin:0}
+button,select,input{font:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:20px clamp(16px,3vw,32px) 12px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(28px,4vw,44px)}
+header p{margin:4px 0 0;color:var(--mute);max-width:60ch;font-size:15px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ctl button{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.ctl button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.ctl button:disabled{opacity:.45;cursor:default}
+.ctl select{min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.ctl label{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:center}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+</style>
+<header>
+  <div>
+    <h1>Sonar: odanın yankı haritası</h1>
+    <p>Hoparlör kısa bir "tık" sesi gönderir, mikrofon yankıları dinler. Yankının geri dönme süresi, sesi yansıtan şeyin uzaklığını verir.</p>
+  </div>
+  <div class="ctl">
+    <label>Ses
+      <select id="mode">
+        <option value="aud">Duyulabilir (daha iyi sonuç)</option>
+        <option value="hi">Çok ince, neredeyse sessiz</option>
+      </select>
+    </label>
+    <label>Mikrofon
+      <select id="mic"><option value="">Varsayılan</option></select>
+    </label>
+    <label>Seviye <input id="vol" type="range" min="0.05" max="1" step="0.05" value="0.5"></label>
+    <button id="start" class="go">Başlat</button>
+    <button id="stop" disabled>Durdur</button>
+    <button id="snap" disabled>Görüntüyü kaydet</button>
+  </div>
+</header>
+
+<style>
+main{padding:0 clamp(16px,3vw,32px) 28px;display:grid;gap:16px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:18px;margin-bottom:4px}
+.card .sub{color:var(--mute);font-size:14px;margin:0 0 10px}
+canvas{display:block;width:100%;height:auto;border-radius:6px;background:#0d0f11}
+.big canvas{aspect-ratio:700/300}
+.side{display:grid;gap:16px;align-content:start}
+.readout{font-family:"Inter Tight",Inter,sans-serif;font-size:40px;font-weight:700;line-height:1}
+.readout small{font-size:15px;color:var(--mute);font-weight:500;margin-left:6px}
+.meter{height:14px;border-radius:7px;background:#0d0f11;overflow:hidden;margin-top:10px}
+.meter i{display:block;height:100%;width:0;background:var(--red);transition:width .15s}
+#echoes{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px}
+#echoes li{background:#0d0f11;border-radius:6px;padding:4px 10px;font-size:15px}
+#status{margin:0;color:var(--steel);font-size:15px}
+#status.err{color:#ff8a80}
+</style>
+<main>
+  <section class="card big">
+    <h2>Ortam: yankıların uzaklığı zamana göre</h2>
+    <p class="sub">Dikey eksen uzaklık (üst 0 m), yatay eksen zaman (sağ = şimdi). Sabit yatay çizgiler duvar ve eşya, değişen izler hareket.</p>
+    <canvas id="env" width="700" height="300"></canvas>
+  </section>
+  <div class="side">
+    <section class="card">
+      <h2>Hareket</h2>
+      <p class="sub">Arka plandan farklılaşan yankılar</p>
+      <canvas id="mov" width="360" height="300"></canvas>
+      <div class="meter" aria-label="Hareket seviyesi"><i id="lvl"></i></div>
+    </section>
+    <section class="card">
+      <h2>Şu anki yankı profili</h2>
+      <canvas id="prof" width="360" height="150"></canvas>
+      <p class="sub" style="margin-top:8px">Belirgin yansımalar:</p>
+      <ul id="echoes"><li>henüz yok</li></ul>
+    </section>
+    <section class="card">
+      <h2>Durum</h2>
+      <p id="status">Başlat'a bas ve mikrofon iznini ver.</p>
+      <p class="sub" style="margin:12px 0 0">Mikrofonun duyduğu ses seviyesi: <b id="micdb">-</b></p>
+      <div class="meter" aria-label="Mikrofon seviyesi"><i id="miclvl" style="background:var(--steel)"></i></div>
+      <p class="sub" style="margin:12px 0 0">Kendi "tık" sesini duyma gücü: <b id="snr">-</b> <span style="color:var(--mute)">(10'un üstü iyi)</span></p>
+      <div class="readout" id="rate" style="margin-top:12px">0<small>ölçüm/sn</small></div>
+    </section>
+  </div>
+</main>
+
+<style>
+.tips{padding:0 clamp(16px,3vw,32px) 36px;color:var(--mute);font-size:15px;max-width:1100px}
+.tips h2{color:var(--ink);font-size:20px;margin-bottom:8px}
+.tips ol{margin:0;padding-left:20px;display:grid;gap:4px}
+</style>
+<section class="tips">
+  <h2>İyi sonuç için</h2>
+  <ol>
+    <li>iPhone'da yan taraftaki sessiz mod düğmesini kapat; sessiz moddayken sayfa ses çıkaramayabilir. Telefonu masaya yatır, alt kenarı (hoparlör ve mikrofon) odaya baksın.</li>
+    <li>Kulaklık değil, hoparlör kullan. Bluetooth kulaklık ya da hoparlör gecikme yüzünden çalışmaz.</li>
+    <li>Hoparlörü ve mikrofonu birbirine yakın, önleri açık olacak şekilde koy. Hoparlör seviyesini orta yap.</li>
+    <li>Önce birkaç saniye hareketsiz bekle: sayfa odanın "sessiz" halini öğrenir. Sonra mikrofonun önünde 0,5–3 metre arasında yavaşça ileri geri yürü ya da elini salla.</li>
+    <li>Tek hoparlör ve tek mikrofonla yön bilinemez, sadece uzaklık bilinir. Bu yüzden görüntü bir oda fotoğrafı değil, denizaltı sonarı gibi bir uzaklık–zaman ekranıdır.</li>
+    <li>"Çok ince" modu bazı hoparlör ve mikrofonlarda hiç çalışmaz; o zaman duyulabilir moda geç.</li>
+  </ol>
+</section>
+
+<script>
+{
+/*DSP*/
+function makeFFT(n){
+  const lv=Math.log2(n)|0, rev=new Uint32Array(n), cos=new Float64Array(n/2), sin=new Float64Array(n/2);
+  for(let i=0;i<n;i++){let r=0,x=i;for(let b=0;b<lv;b++){r=(r<<1)|(x&1);x>>=1}rev[i]=r}
+  for(let i=0;i<n/2;i++){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=Math.sin(2*Math.PI*i/n)}
+  return function(re,im,inv){
+    for(let i=0;i<n;i++){const j=rev[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+    for(let size=2;size<=n;size<<=1){
+      const half=size>>1, step=n/size;
+      for(let i=0;i<n;i+=size){
+        for(let j=0,k=0;j<half;j++,k+=step){
+          const wr=cos[k], wi=inv?sin[k]:-sin[k];
+          const a=i+j, b=a+half;
+          const tr=re[b]*wr-im[b]*wi, ti=re[b]*wi+im[b]*wr;
+          re[b]=re[a]-tr; im[b]=im[a]-ti; re[a]+=tr; im[a]+=ti;
+        }
+      }
+    }
+    if(inv){for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}}
+  };
+}
+function makeChirp(sr,f0,f1,sec){
+  const L=Math.round(sec*sr), c=new Float32Array(L), T=L/sr;
+  for(let i=0;i<L;i++){const t=i/sr;const w=0.5-0.5*Math.cos(2*Math.PI*i/(L-1));c[i]=w*Math.sin(2*Math.PI*(f0*t+(f1-f0)/(2*T)*t*t))}
+  return c;
+}
+function makeProcessor(sr,P,chirp,maxDist,rows){
+  const fft=makeFFT(P), cr=new Float64Array(P), ci=new Float64Array(P);
+  for(let i=0;i<chirp.length;i++)cr[i]=chirp[i];
+  fft(cr,ci,false);
+  const xr=new Float64Array(P), xi=new Float64Array(P), env=new Float64Array(P);
+  const maxLag=Math.min(P-1,Math.ceil(2*maxDist/343*sr));
+  const bg=new Float64Array(rows); let bgReady=0;
+  return function(frame){
+    for(let i=0;i<P;i++){xr[i]=frame[i];xi[i]=0}
+    fft(xr,xi,false);
+    for(let i=0;i<P;i++){const a=xr[i],b=xi[i],c=cr[i],d=-ci[i];xr[i]=a*c-b*d;xi[i]=a*d+b*c}
+    fft(xr,xi,true);
+    let k0=0,pk=0,sum=0;
+    for(let i=0;i<P;i++){const v=Math.abs(xr[i]);env[i]=v;sum+=v;if(v>pk){pk=v;k0=i}}
+    const snr=sum>0?pk/(sum/P):0;
+    const prof=new Float64Array(rows);
+    for(let r=0;r<rows;r++){
+      const a=Math.floor(r*maxLag/rows), b=Math.max(a+1,Math.floor((r+1)*maxLag/rows));
+      let m=0;for(let i=a;i<b;i++){const v=env[(k0+i)%P];if(v>m)m=v}
+      prof[r]=pk>0?m/pk:0;
+    }
+    const diff=new Float64Array(rows);
+    const k=bgReady<20?0.3:0.03;
+    for(let r=0;r<rows;r++){diff[r]=Math.abs(prof[r]-bg[r]);bg[r]+=k*(prof[r]-bg[r])}
+    bgReady++;
+    return {prof,diff,bg:bg.slice(),peak:pk,snr,k0,metersPerRow:maxDist/rows};
+  };
+}
+function findEchoes(prof,mpr,minM,count){
+  const out=[], start=Math.ceil(minM/mpr);
+  for(let r=Math.max(1,start);r<prof.length-1;r++){
+    if(prof[r]>prof[r-1]&&prof[r]>=prof[r+1]&&prof[r]>0.02)out.push([prof[r],(r+0.5)*mpr]);
+  }
+  out.sort((a,b)=>b[0]-a[0]);
+  return out.slice(0,count).map(e=>e[1]).sort((a,b)=>a-b);
+}
+/*ENDDSP*/
+
+const $=id=>document.getElementById(id);
+const env=$('env'),mov=$('mov'),prof=$('prof');
+const ex=env.getContext('2d'),mx=mov.getContext('2d'),px=prof.getContext('2d');
+const MAXD=4, ROWS=200, G=44;
+const lut=[];
+for(let i=0;i<256;i++){
+  const t=i/255;
+  const r=t<0.5?Math.round(13+t*2*(232-13)):Math.round(232+(t-0.5)*2*(255-232));
+  const g=t<0.5?Math.round(15+t*2*(37-15)):Math.round(37+(t-0.5)*2*(244-37));
+  const b=t<0.5?Math.round(17+t*2*(26-17)):Math.round(26+(t-0.5)*2*(245-26));
+  lut.push([r,g,b]);
+}
+function gutter(c,ctx){
+  ctx.fillStyle='#0d0f11';ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle='#98a2ab';ctx.font='13px Inter,system-ui,sans-serif';ctx.textBaseline='middle';
+  for(let m=0;m<=MAXD;m++){
+    const y=Math.min(c.height-8,Math.max(8,m/MAXD*c.height));
+    ctx.fillText(m+' m',4,y);
+    ctx.fillStyle='#2e353b';ctx.fillRect(G,Math.round(m/MAXD*c.height),c.width-G,1);ctx.fillStyle='#98a2ab';
+  }
+}
+gutter(env,ex);gutter(mov,mx);
+function column(c,ctx,vals,lo,hi){
+  ctx.drawImage(c,G+1,0,c.width-G-1,c.height,G,0,c.width-G-1,c.height);
+  const H=c.height, img=ctx.createImageData(1,H);
+  for(let y=0;y<H;y++){
+    const r=Math.min(vals.length-1,Math.floor(y/H*vals.length));
+    const db=20*Math.log10(vals[r]+1e-7);
+    const t=Math.max(0,Math.min(1,(db-lo)/(hi-lo)));
+    const [R,Gc,B]=lut[Math.round(t*255)];
+    img.data[y*4]=R;img.data[y*4+1]=Gc;img.data[y*4+2]=B;img.data[y*4+3]=255;
+  }
+  ctx.putImageData(img,c.width-1,0);
+}
+function drawProfile(p,bg){
+  const W=prof.width,H=prof.height;
+  px.fillStyle='#0d0f11';px.fillRect(0,0,W,H);
+  px.strokeStyle='#2e353b';px.fillStyle='#98a2ab';px.font='12px Inter,system-ui,sans-serif';px.textBaseline='bottom';
+  for(let m=0;m<=MAXD;m++){const x=m/MAXD*(W-1);px.beginPath();px.moveTo(x,0);px.lineTo(x,H-16);px.stroke();px.fillText(m+' m',Math.min(W-26,x+2),H-1)}
+  const line=(arr,col,w)=>{px.strokeStyle=col;px.lineWidth=w;px.beginPath();
+    for(let i=0;i<arr.length;i++){const db=20*Math.log10(arr[i]+1e-7);const t=Math.max(0,Math.min(1,(db+50)/50));
+      const x=i/(arr.length-1)*(W-1),y=(H-18)*(1-t)+1;i?px.lineTo(x,y):px.moveTo(x,y)}px.stroke()};
+  line(bg,'#5b6670',1);line(p,'#e8251a',2);
+}
+
+let ac=null,stream=null,src=null,node=null,gain=null,proc=null,acc=null,accN=0,P=4096,frames=0,lastT=0,run=false,micRms=0;
+async function listMics(st){
+  try{
+    const sel=$('mic'),cur=st&&st.getAudioTracks()[0]?st.getAudioTracks()[0].getSettings().deviceId:sel.value;
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+    sel.textContent='';
+    devs.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Mikrofon '+(i+1));if(d.deviceId===cur)o.selected=true;sel.appendChild(o)});
+    if(!devs.length){const o=document.createElement('option');o.value='';o.textContent='Mikrofon bulunamadı';sel.appendChild(o)}
+  }catch(e){}
+}
+function setStatus(t,err){const s=$('status');s.textContent=t;s.className=err?'err':''}
+
+async function start(){
+  try{
+    try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    try{await ac.resume()}catch(e){}
+    const sr=ac.sampleRate;
+    P=sr>50000?8192:4096;
+    const hi=$('mode').value==='hi';
+    const f0=hi?Math.min(17000,sr/2-3000):2000, f1=hi?Math.min(19800,sr/2-500):9000;
+    const chirp=makeChirp(sr,f0,f1,0.004);
+    const want=$('mic').value;
+    const cons={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
+    if(want)cons.deviceId={exact:want};
+    stream=await navigator.mediaDevices.getUserMedia({audio:cons});
+    await listMics(stream);
+    const buf=ac.createBuffer(1,P,sr);buf.getChannelData(0).set(chirp);
+    src=ac.createBufferSource();src.buffer=buf;src.loop=true;
+    gain=ac.createGain();gain.gain.value=+$('vol').value;
+    src.connect(gain).connect(ac.destination);
+    const mic=ac.createMediaStreamSource(stream);
+    node=ac.createScriptProcessor(4096,1,1);
+    const mute=ac.createGain();mute.gain.value=0;
+    mic.connect(node);node.connect(mute).connect(ac.destination);
+    proc=makeProcessor(sr,P,chirp,MAXD,ROWS);
+    acc=new Float32Array(P*4);accN=0;frames=0;lastT=performance.now();
+    node.onaudioprocess=e=>{
+      const d=e.inputBuffer.getChannelData(0);
+      let q=0;for(let i=0;i<d.length;i++)q+=d[i]*d[i];
+      micRms=Math.sqrt(q/d.length);
+      if(accN+d.length>acc.length)accN=0;
+      acc.set(d,accN);accN+=d.length;
+      while(accN>=P){
+        const f=acc.slice(0,P);acc.copyWithin(0,P,accN);accN-=P;
+        handle(proc(f));
+      }
+    };
+    src.start();run=true;
+    $('start').disabled=true;$('stop').disabled=false;$('snap').disabled=false;$('mode').disabled=true;
+    setStatus('Dinleniyor. İlk birkaç saniye hareketsiz kal.');
+  }catch(err){
+    setStatus('Başlatılamadı: '+(err&&err.name==='NotAllowedError'?'mikrofon izni verilmedi.':err&&err.name==='NotFoundError'?'mikrofon bulunamadı.':(err&&err.message||err)),true);
+    stop();
+  }
+}
+function stop(){
+  run=false;
+  try{src&&src.stop()}catch(e){}
+  try{node&&(node.onaudioprocess=null)}catch(e){}
+  try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
+  try{ac&&ac.close()}catch(e){}
+  ac=stream=src=node=null;
+  $('start').disabled=false;$('stop').disabled=true;$('mode').disabled=false;
+}
+function handle(r){
+  frames++;
+  column(env,ex,r.prof,-45,0);
+  column(mov,mx,r.diff,-55,-15);
+  drawProfile(r.prof,r.bg);
+  let m=0;const s=Math.ceil(0.4/r.metersPerRow);
+  for(let i=s;i<r.diff.length;i++)m+=r.diff[i];
+  const lvl=Math.min(100,Math.round(m*150));
+  $('lvl').style.width=lvl+'%';
+  if(frames%4===0){
+    const ok=r.snr>=10;
+    const db=20*Math.log10(micRms+1e-9);
+    $('micdb').textContent=micRms>0?Math.round(db)+' dB':'sessiz';
+    $('miclvl').style.width=Math.max(0,Math.min(100,(db+80)/80*100))+'%';
+    $('snr').textContent=r.snr.toFixed(1).replace('.',',');
+    const ul=$('echoes');ul.textContent='';
+    const e=ok?findEchoes(r.prof,r.metersPerRow,0.35,4):[];
+    if(!e.length){const li=document.createElement('li');li.textContent=ok?'belirgin yansıma yok':'sinyal zayıf, ölçüm yok';ul.appendChild(li)}
+    e.forEach(d=>{const li=document.createElement('li');li.textContent=d.toFixed(2).replace('.',',')+' m';ul.appendChild(li)});
+    const now=performance.now();$('rate').firstChild.nodeValue=Math.round(4000/(now-lastT));lastT=now;
+    if(micRms<1e-4)setStatus('Mikrofondan neredeyse hiç ses gelmiyor. Doğru mikrofonu seç ya da Windows ses ayarlarında mikrofonun açık olduğunu kontrol et.',true);
+    else if(!ok)setStatus('Mikrofon çalışıyor ama hoparlörün "tık" sesini duymuyor. Sesi aç, hoparlörü mikrofona yaklaştır ya da duyulabilir moda geç.',true);
+    else if(frames>40)setStatus('Çalışıyor. Önünde ileri geri hareket et.');
+    else setStatus('Dinleniyor. İlk birkaç saniye hareketsiz kal.');
+  }
+}
+function snap(){
+  const W=1400,H=760,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  x.fillStyle='#16191c';x.fillRect(0,0,W,H);
+  x.fillStyle='#f2f4f5';x.font='700 34px "Inter Tight",Inter,sans-serif';x.fillText('Sonar: odanın yankı haritası',32,56);
+  x.fillStyle='#98a2ab';x.font='16px Inter,sans-serif';x.fillText(new Date().toLocaleString('tr-TR'),32,84);
+  x.font='600 18px Inter,sans-serif';x.fillStyle='#f2f4f5';
+  x.fillText('Ortam (yankılar)',32,124);x.fillText('Hareket',960,124);
+  x.drawImage(env,32,136,900,386);x.drawImage(mov,960,136,408,340);x.drawImage(prof,960,500,408,170);
+  x.fillStyle='#98a2ab';x.font='15px Inter,sans-serif';
+  x.fillText('Dikey: uzaklık (üst 0 m, alt '+MAXD+' m).  Yatay: zaman, sağ taraf en yeni an.',32,560);
+  const a=document.createElement('a');a.download='sonar-'+Date.now()+'.png';a.href=c.toDataURL('image/png');a.click();
+}
+$('start').addEventListener('click',start);
+$('stop').addEventListener('click',()=>{stop();setStatus('Durduruldu.')});
+$('snap').addEventListener('click',snap);
+$('vol').addEventListener('input',()=>{if(gain)gain.gain.value=+$('vol').value});
+$('mic').addEventListener('change',()=>{if(run){stop();start()}});
+}
+</script>
+</body>
+</html>
