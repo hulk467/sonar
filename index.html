@@ -94,7 +94,7 @@ canvas{display:block;width:100%;height:auto;border-radius:6px;background:#0d0f11
       <ol>
         <li><b>Telefonu yere paralel, ekranı yukarı bakacak şekilde</b> tut. Alt kenarı (hoparlör ve mikrofon) senden uzağa, odaya baksın.</li>
         <li><b>Haritayı başlat</b>'a bas; hareket ve yön izni sorulursa izin ver.</li>
-        <li>Olduğun yerde <b>çok yavaş</b> kendi etrafında dön. Bir tam tur en az 30 saniye sürsün; istersen iki tur at.</li>
+        <li>Olduğun yerde, <b>ayaklarını yerinden oynatmadan</b> ve <b>çok yavaş</b> kendi etrafında dön. Bir tam tur en az 20 saniye sürsün. Harita sürekli tazelenir; 20 saniyeden eski ölçümler söner, o yüzden durmadan dönmeye devam edebilirsin.</li>
         <li>Turun en az dörtte birini taradıktan sonra harita, yönler arasındaki farkı göstermeye başlar.</li>
         <li>Telefonun hoparlörü sesi tek yöne odaklayamadığı için harita bulanık olur. Keskin bir oda planı değil, "hangi yönde ne kadar yakında bir şey var" kabası beklemelisin.</li>
       </ol>
@@ -102,7 +102,8 @@ canvas{display:block;width:100%;height:auto;border-radius:6px;background:#0d0f11
         <button id="mapgo" class="go">Haritayı başlat</button>
         <button id="mapclr">Temizle</button>
       </div>
-      <p id="cover">Taranan yön: %0</p>
+      <p id="cover">Son 20 saniyede taranan yön: %0</p>
+      <p id="mapst" style="margin:4px 0 0;font-size:15px;color:var(--steel)">Başlamadı.</p>
     </div>
   </div>
 </section>
@@ -267,7 +268,9 @@ function drawProfile(p,bg){
 let ac=null,stream=null,src=null,node=null,gain=null,proc=null,acc=null,accN=0,P=4096,frames=0,lastT=0,run=false,micRms=0;
 const radar=$('radar'),rx=radar.getContext('2d');
 const AB=72, RB=100, MINR=0.4;
-let mapOn=false,heading=null,gridSum=new Float64Array(AB*RB),gridCnt=new Uint32Array(AB);
+let mapOn=false,heading=null,motion='',moveUntil=0,lastHead=null,lastHeadT=0;
+const gridVal=new Float64Array(AB*RB),gridT=new Float64Array(AB);
+const FADE0=12000,FADE1=20000,ALPHA=0.35;
 const RW=radar.width,RH=radar.height,RC=RW/2,RR=RC-28;
 const pixA=new Int16Array(RW*RH),pixR=new Int16Array(RW*RH);
 for(let y=0;y<RH;y++)for(let x=0;x<RW;x++){
@@ -280,7 +283,19 @@ function onOri(e){
   let h=null;
   if(typeof e.webkitCompassHeading==='number')h=e.webkitCompassHeading;
   else if(typeof e.alpha==='number')h=360-e.alpha;
-  if(h!==null)heading=(h+180)%360;
+  if(h===null)return;
+  h=(h+180)%360;
+  const now=performance.now();
+  if(lastHead!==null&&now>lastHeadT){
+    const dd=Math.abs(((h-lastHead+540)%360)-180),rate=dd/((now-lastHeadT)/1000);
+    if(rate>60){motion='fast';moveUntil=now+600}
+  }
+  lastHead=h;lastHeadT=now;heading=h;
+}
+function onMot(e){
+  const a=e.acceleration;if(!a||a.x===null)return;
+  const m=Math.sqrt((a.x||0)**2+(a.y||0)**2+(a.z||0)**2);
+  if(m>0.8){motion='walk';moveUntil=performance.now()+1200}
 }
 async function mapStart(){
   try{
@@ -288,52 +303,63 @@ async function mapStart(){
       const r=await DeviceOrientationEvent.requestPermission();
       if(r!=='granted'){setStatus('Yön izni verilmedi; harita yönleri bilemez.',true);return}
     }
+    if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function'){
+      try{await DeviceMotionEvent.requestPermission()}catch(e){}
+    }
   }catch(e){}
   window.addEventListener('deviceorientation',onOri);
+  window.addEventListener('devicemotion',onMot);
   mapOn=true;$('mapgo').textContent='Harita açık';$('mapgo').disabled=true;
   if(!run)await start();
   setTimeout(()=>{if(heading===null)setStatus('Telefonun yön sensörü okunamıyor. Harita için telefonla Safari üzerinden aç.',true)},3000);
 }
-function mapClear(){gridSum.fill(0);gridCnt.fill(0);drawRadar()}
-function mapAdd(prof){
-  if(heading===null)return;
-  const a=Math.floor(heading/360*AB)%AB;
+function mapClear(){gridVal.fill(0);gridT.fill(0);drawRadar()}
+function mapAdd(prof,now){
+  now=now||performance.now();
+  if(heading===null)return 'nohead';
+  if(now<moveUntil)return motion;
+  const a=Math.floor(heading/360*AB)%AB,fresh=now-gridT[a]>FADE1;
   for(let r=0;r<RB;r++){
     const i0=Math.floor(r*prof.length/RB),i1=Math.max(i0+1,Math.floor((r+1)*prof.length/RB));
     let m=0;for(let i=i0;i<i1;i++)if(prof[i]>m)m=prof[i];
-    gridSum[a*RB+r]+=m;
+    const k=a*RB+r;gridVal[k]=fresh?m:gridVal[k]+ALPHA*(m-gridVal[k]);
   }
-  gridCnt[a]++;
+  gridT[a]=now;
+  return 'ok';
 }
-function drawRadar(){
+function drawRadar(now){
+  now=now||performance.now();
+  const w=new Float64Array(AB);
+  for(let a=0;a<AB;a++){const age=now-gridT[a];w[a]=gridT[a]===0?0:age<FADE0?1:age>FADE1?0:1-(age-FADE0)/(FADE1-FADE0)}
   const avg=new Float64Array(AB*RB),minRow=Math.ceil(MINR/MAXD*RB);
   let top=-200;
   for(let a=0;a<AB;a++){
     for(let r=0;r<RB;r++){
       let s=0,c=0;
-      for(let k=-1;k<=1;k++){const aa=(a+k+AB)%AB;if(gridCnt[aa]){s+=gridSum[aa*RB+r]/gridCnt[aa]*(k?0.5:1);c+=k?0.5:1}}
+      for(let k=-1;k<=1;k++){const aa=(a+k+AB)%AB;if(w[aa]>0){const f=k?0.5:1;s+=gridVal[aa*RB+r]*f;c+=f}}
       const v=c?s/c:0;avg[a*RB+r]=v;
-      if(gridCnt[a]&&r>=minRow){const db=20*Math.log10(v+1e-7);if(db>top)top=db}
+      if(w[a]>0&&r>=minRow){const db=20*Math.log10(v+1e-7);if(db>top)top=db}
     }
   }
   const lo=top-30,img=rx.createImageData(RW,RH),d=img.data;
   const rowMean=new Float64Array(RB);let na=0;
-  for(let a=0;a<AB;a++)if(gridCnt[a]){na++;for(let r=0;r<RB;r++)rowMean[r]+=avg[a*RB+r]}
+  for(let a=0;a<AB;a++)if(w[a]>0){na++;for(let r=0;r<RB;r++)rowMean[r]+=avg[a*RB+r]}
   if(na)for(let r=0;r<RB;r++)rowMean[r]/=na;
   for(let i=0;i<RW*RH;i++){
     const a=pixA[i],o=i*4;
     if(a<0){d[o]=22;d[o+1]=25;d[o+2]=28;d[o+3]=255;continue}
-    const r=pixR[i];
-    if(!gridCnt[a]&&!gridCnt[(a+1)%AB]&&!gridCnt[(a+AB-1)%AB]){d[o]=31;d[o+1]=36;d[o+2]=40;d[o+3]=255;continue}
-    let t=0;
+    const wa=Math.max(w[a],w[(a+1)%AB]*0.5,w[(a+AB-1)%AB]*0.5);
+    if(wa<=0){d[o]=31;d[o+1]=36;d[o+2]=40;d[o+3]=255;continue}
+    const r=pixR[i];let t=0;
     if(r>=minRow){
       const v=avg[a*RB+r],db=20*Math.log10(v+1e-7);
       const strong=Math.max(0,Math.min(1,(db-lo)/(top-lo)));
       const ratio=rowMean[r]>0?v/rowMean[r]:1;
       const dir=na>=AB/4?Math.max(0,Math.min(1,Math.log(Math.max(ratio,1e-9))/Math.log(2.5))):strong;
-      t=dir*Math.sqrt(strong);
+      t=dir*Math.sqrt(strong)*wa;
     }
-    const c=lut[Math.round(t*255)];d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=255;
+    const c=lut[Math.round(t*255)];
+    d[o]=Math.round(c[0]*wa+31*(1-wa));d[o+1]=Math.round(c[1]*wa+36*(1-wa));d[o+2]=Math.round(c[2]*wa+40*(1-wa));d[o+3]=255;
   }
   rx.putImageData(img,0,0);
   rx.strokeStyle='rgba(213,219,224,.35)';rx.fillStyle='#d5dbe0';rx.font='14px Inter,system-ui,sans-serif';rx.lineWidth=1;
@@ -344,8 +370,12 @@ function drawRadar(){
     const t=heading*Math.PI/180;rx.strokeStyle='#e8251a';rx.lineWidth=3;
     rx.beginPath();rx.moveTo(RC,RC);rx.lineTo(RC+Math.sin(t)*RR,RC-Math.cos(t)*RR);rx.stroke();
   }
-  let n=0;for(let a=0;a<AB;a++)if(gridCnt[a])n++;
-  $('cover').textContent='Taranan yön: %'+Math.round(n/AB*100);
+  $('cover').textContent='Son 20 saniyede taranan yön: %'+Math.round(na/AB*100);
+}
+function mapNote(st){
+  const el=$('mapst');if(!el)return;
+  el.textContent=st==='walk'?'Yürüdüğünü algıladım; durana kadar haritaya ekleme yapmıyorum.':st==='fast'?'Çok hızlı dönüyorsun; daha yavaş dön.':st==='nohead'?'Yön bilgisi bekleniyor.':'Tarıyor.';
+  el.style.color=st==='ok'?'var(--steel)':'#ff8a80';
 }
 drawRadar();
 async function listMics(st){
@@ -414,7 +444,7 @@ function stop(){
 }
 function handle(r){
   frames++;
-  if(mapOn&&r.snr>=10){mapAdd(r.prof);if(frames%2===0)drawRadar()}
+  if(mapOn){const st=r.snr>=10?mapAdd(r.prof):'weak';if(st!=='weak')mapNote(st);if(frames%2===0)drawRadar()}
   column(env,ex,r.prof,-45,0);
   column(mov,mx,r.diff,-55,-15);
   drawProfile(r.prof,r.bg);
