@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sonar</title>
-<meta name="description" content="Hoparlör ve mikrofonla çalışan tarayıcı sonarı: yankıların uzaklığını zamana göre gösterir.">
+<title>Telefon sismografı</title>
+<meta name="description" content="Telefonun hareket sensörüyle çalışan sismograf: adımları, kapı kapanmasını ve titreşimleri canlı çizer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#16191c;--panel:#1f2428;--line:#2e353b;--ink:#f2f4f5;--mute:#98a2ab;--red:#e8251a;--steel:#d5dbe0}
+:root{--bg:#16191c;--panel:#1f2428;--line:#2e353b;--ink:#f2f4f5;--mute:#98a2ab;--red:#e8251a;--steel:#d5dbe0;--paper:#f4f1ea;--paperink:#1b1d1f}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
 h1,h2{font-family:"Inter Tight",Inter,system-ui,sans-serif;line-height:1.05;margin:0}
-button,select,input{font:inherit}
+button,select{font:inherit}
+button:focus-visible,select:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -21,31 +22,36 @@ button,select,input{font:inherit}
 <style>
 header{padding:20px clamp(16px,3vw,32px) 12px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
 header h1{font-size:clamp(28px,4vw,44px)}
-header p{margin:4px 0 0;color:var(--mute);max-width:60ch;font-size:15px}
+header p{margin:4px 0 0;color:var(--mute);max-width:62ch;font-size:15px}
 .ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .ctl button{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 .ctl button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
 .ctl button:disabled{opacity:.45;cursor:default}
-.ctl select{min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.ctl select{min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px}
 .ctl label{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:center}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
 </style>
 <header>
   <div>
-    <h1>Sonar: odanın yankı haritası</h1>
-    <p>Hoparlör kısa bir "tık" sesi gönderir, mikrofon yankıları dinler. Yankının geri dönme süresi, sesi yansıtan şeyin uzaklığını verir.</p>
+    <h1>Telefon sismografı</h1>
+    <p>Telefonu düz bir masaya ya da yere koy. Hareket sensörü en küçük titreşimi bile yakalar: adımlar, kapı kapanması, geçen bir araç, çalışan bir makine.</p>
   </div>
   <div class="ctl">
-    <label>Ses
-      <select id="mode">
-        <option value="aud">Duyulabilir (daha iyi sonuç)</option>
-        <option value="hi">Çok ince, neredeyse sessiz</option>
+    <label>Ölçek
+      <select id="scale">
+        <option value="0">Otomatik</option>
+        <option value="2">±2 mg (çok hassas)</option>
+        <option value="5">±5 mg</option>
+        <option value="20">±20 mg</option>
+        <option value="100">±100 mg</option>
       </select>
     </label>
-    <label>Mikrofon
-      <select id="mic"><option value="">Varsayılan</option></select>
+    <label>Olay eşiği
+      <select id="thr">
+        <option value="2.5">Hassas</option>
+        <option value="3.5" selected>Normal</option>
+        <option value="5">Sadece güçlü</option>
+      </select>
     </label>
-    <label>Seviye <input id="vol" type="range" min="0.05" max="1" step="0.05" value="0.5"></label>
     <button id="start" class="go">Başlat</button>
     <button id="stop" disabled>Durdur</button>
     <button id="snap" disabled>Görüntüyü kaydet</button>
@@ -53,89 +59,55 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 </header>
 
 <style>
-main{padding:0 clamp(16px,3vw,32px) 28px;display:grid;gap:16px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
-@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.live{padding:0 clamp(16px,3vw,32px) 16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
 .card h2{font-size:18px;margin-bottom:4px}
-.card .sub{color:var(--mute);font-size:14px;margin:0 0 10px}
-canvas{display:block;width:100%;height:auto;border-radius:6px;background:#0d0f11}
-.big canvas{aspect-ratio:700/300}
-.side{display:grid;gap:16px;align-content:start}
-.readout{font-family:"Inter Tight",Inter,sans-serif;font-size:40px;font-weight:700;line-height:1}
-.readout small{font-size:15px;color:var(--mute);font-weight:500;margin-left:6px}
-.meter{height:14px;border-radius:7px;background:#0d0f11;overflow:hidden;margin-top:10px}
-.meter i{display:block;height:100%;width:0;background:var(--red);transition:width .15s}
-#echoes{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px}
-#echoes li{background:#0d0f11;border-radius:6px;padding:4px 10px;font-size:15px}
-#status{margin:0;color:var(--steel);font-size:15px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 10px}
+canvas{display:block;width:100%;height:auto;border-radius:6px}
+#live{aspect-ratio:1000/300;background:#0d0f11}
+.stats{display:flex;flex-wrap:wrap;gap:12px 32px;margin-top:12px}
+.stat b{display:block;font-family:"Inter Tight",Inter,sans-serif;font-size:36px;line-height:1}
+.stat span{color:var(--mute);font-size:14px}
+#status{margin:10px 0 0;color:var(--steel);font-size:15px}
 #status.err{color:#ff8a80}
 </style>
-<style>
-.mapwrap{padding:0 clamp(16px,3vw,32px) 16px}
-.map{display:grid;gap:16px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}
-@media(max-width:860px){.map{grid-template-columns:minmax(0,1fr)}}
-#radar{aspect-ratio:1/1;max-width:620px;margin:0 auto}
-.howto ol{margin:0;padding-left:20px;display:grid;gap:6px;color:var(--mute);font-size:15px}
-.howto b{color:var(--ink)}
-.mapctl{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
-.mapctl button{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:#0d0f11;color:var(--ink);cursor:pointer}
-.mapctl button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
-#cover{margin-top:12px;color:var(--steel);font-size:15px}
-</style>
-<section class="mapwrap">
-  <div class="card map">
-    <div>
-      <h2>Radar haritası</h2>
-      <p class="sub">Ortası sensin, kırmızı çizgi telefonun baktığı yön. Halkalar 1, 2, 3 ve 4 metre. Parlak yerler, o uzaklıkta diğer yönlere göre daha güçlü yankı gelen yönleri gösterir. Her yönde aynı olan yankılar (zemin, tavan) sönük kalır.</p>
-      <canvas id="radar" width="600" height="600"></canvas>
+<section class="live">
+  <div class="card">
+    <h2>Canlı titreşim (son 20 saniye)</h2>
+    <p class="sub">Kırmızı çizgi dikey titreşim; soluk çizgiler yatay yönler. Sağ taraf "şimdi". Birimi mg: yerçekiminin binde biri.</p>
+    <canvas id="live" width="1000" height="300"></canvas>
+    <div class="stats">
+      <div class="stat"><b id="lvl">-</b><span>şu anki titreşim (mg)</span></div>
+      <div class="stat"><b id="pk">-</b><span>son 20 sn en yüksek (mg)</span></div>
+      <div class="stat"><b id="cnt">0</b><span>yakalanan olay</span></div>
+      <div class="stat"><b id="hz">-</b><span>ölçüm/sn</span></div>
     </div>
-    <div class="howto">
-      <h2>Nasıl taranır</h2>
-      <ol>
-        <li><b>Telefonu yere paralel, ekranı yukarı bakacak şekilde</b> tut. Alt kenarı (hoparlör ve mikrofon) senden uzağa, odaya baksın.</li>
-        <li><b>Haritayı başlat</b>'a bas; hareket ve yön izni sorulursa izin ver.</li>
-        <li>Olduğun yerde, <b>ayaklarını yerinden oynatmadan</b> ve <b>çok yavaş</b> kendi etrafında dön. Bir tam tur yaklaşık 10 saniye sürsün. Harita sürekli tazelenir ve 12 saniyeden eski ölçümler söner; yürürken ya da telefonu elinle çevirirken de güncellenmeye devam eder.</li>
-        <li>Turun en az dörtte birini taradıktan sonra harita, yönler arasındaki farkı göstermeye başlar.</li>
-        <li>Telefonun hoparlörü sesi tek yöne odaklayamadığı için harita bulanık olur. Keskin bir oda planı değil, "hangi yönde ne kadar yakında bir şey var" kabası beklemelisin.</li>
-      </ol>
-      <div class="mapctl">
-        <button id="mapgo" class="go">Haritayı başlat</button>
-        <button id="mapclr">Temizle</button>
-      </div>
-      <p id="cover">Son 12 saniyede taranan yön: %0</p>
-      <p id="mapst" style="margin:4px 0 0;font-size:15px;color:var(--steel)">Başlamadı.</p>
-    </div>
+    <p id="status">Başlat'a bas; iPhone hareket sensörü için izin isteyecek.</p>
   </div>
 </section>
-<main>
-  <section class="card big">
-    <h2>Ortam: yankıların uzaklığı zamana göre</h2>
-    <p class="sub">Dikey eksen uzaklık (üst 0 m), yatay eksen zaman (sağ = şimdi). Sabit yatay çizgiler duvar ve eşya, değişen izler hareket.</p>
-    <canvas id="env" width="700" height="300"></canvas>
-  </section>
-  <div class="side">
-    <section class="card">
-      <h2>Hareket</h2>
-      <p class="sub">Arka plandan farklılaşan yankılar</p>
-      <canvas id="mov" width="360" height="300"></canvas>
-      <div class="meter" aria-label="Hareket seviyesi"><i id="lvl"></i></div>
-    </section>
-    <section class="card">
-      <h2>Şu anki yankı profili</h2>
-      <canvas id="prof" width="360" height="150"></canvas>
-      <p class="sub" style="margin-top:8px">Belirgin yansımalar:</p>
-      <ul id="echoes"><li>henüz yok</li></ul>
-    </section>
-    <section class="card">
-      <h2>Durum</h2>
-      <p id="status">Başlat'a bas ve mikrofon iznini ver.</p>
-      <p class="sub" style="margin:12px 0 0">Mikrofonun duyduğu ses seviyesi: <b id="micdb">-</b></p>
-      <div class="meter" aria-label="Mikrofon seviyesi"><i id="miclvl" style="background:var(--steel)"></i></div>
-      <p class="sub" style="margin:12px 0 0">Kendi "tık" sesini duyma gücü: <b id="snr">-</b> <span style="color:var(--mute)">(10'un üstü iyi)</span></p>
-      <div class="readout" id="rate" style="margin-top:12px">0<small>ölçüm/sn</small></div>
-    </section>
+
+<style>
+.lower{padding:0 clamp(16px,3vw,32px) 28px;display:grid;gap:16px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+@media(max-width:860px){.lower{grid-template-columns:minmax(0,1fr)}}
+#heli{aspect-ratio:1000/620;background:var(--paper)}
+#events{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#events li{background:#0d0f11;border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;gap:12px;font-size:15px}
+#events li b{color:var(--ink)}
+#events li span{color:var(--mute)}
+#events li.big{border-left:4px solid var(--red)}
+</style>
+<section class="lower">
+  <div class="card">
+    <h2>Tambur kaydı (son 15 dakika)</h2>
+    <p class="sub">Gerçek deprem istasyonlarındaki gibi: her satır bir dakika, en alttaki satır şu anki dakika. Kırmızı işaretler yakalanan olaylar.</p>
+    <canvas id="heli" width="1000" height="620"></canvas>
   </div>
-</main>
+  <div class="card">
+    <h2>Yakalanan olaylar</h2>
+    <p class="sub">Kısa süreli titreşim, son 10 saniyenin ortalamasından belirgin şekilde yükselince olay sayılır.</p>
+    <ul id="events"><li><span>Henüz olay yok</span></li></ul>
+  </div>
+</section>
 
 <style>
 .tips{padding:0 clamp(16px,3vw,32px) 36px;color:var(--mute);font-size:15px;max-width:1100px}
@@ -143,347 +115,158 @@ canvas{display:block;width:100%;height:auto;border-radius:6px;background:#0d0f11
 .tips ol{margin:0;padding-left:20px;display:grid;gap:4px}
 </style>
 <section class="tips">
-  <h2>İyi sonuç için</h2>
+  <h2>Denemeler</h2>
   <ol>
-    <li>iPhone'da yan taraftaki sessiz mod düğmesini kapat; sessiz moddayken sayfa ses çıkaramayabilir. Telefonu masaya yatır, alt kenarı (hoparlör ve mikrofon) odaya baksın.</li>
-    <li>Kulaklık değil, hoparlör kullan. Bluetooth kulaklık ya da hoparlör gecikme yüzünden çalışmaz.</li>
-    <li>Hoparlörü ve mikrofonu birbirine yakın, önleri açık olacak şekilde koy. Hoparlör seviyesini orta yap.</li>
-    <li>Önce birkaç saniye hareketsiz bekle: sayfa odanın "sessiz" halini öğrenir. Sonra mikrofonun önünde 0,5–3 metre arasında yavaşça ileri geri yürü ya da elini salla.</li>
-    <li>Tek hoparlör ve tek mikrofonla yön bilinemez, sadece uzaklık bilinir. Bu yüzden görüntü bir oda fotoğrafı değil, denizaltı sonarı gibi bir uzaklık–zaman ekranıdır.</li>
-    <li>"Çok ince" modu bazı hoparlör ve mikrofonlarda hiç çalışmaz; o zaman duyulabilir moda geç.</li>
+    <li>Telefonu masaya koy ve ellerini çek. Birkaç saniye bekle; çizgi neredeyse düz olmalı.</li>
+    <li>Masaya parmağınla hafifçe vur, sonra biraz daha güçlü vur. Çizginin nasıl değiştiğine bak.</li>
+    <li>Telefonu yere koy ve odada yürü. Her adım ayrı bir sivrilik olarak görünür.</li>
+    <li>Bir kapıyı kapat, çamaşır makinesinin ya da buzdolabının yanına koy: makinelerin düzenli titreşimi sürekli dalgalanma olarak çıkar.</li>
+    <li>Ekran kapanırsa iPhone sensörü durdurur. Sayfa ekranı açık tutmaya çalışır; yine de ekran kilidini kontrol et.</li>
   </ol>
 </section>
 
 <script>
 {
-/*DSP*/
-function makeFFT(n){
-  const lv=Math.log2(n)|0, rev=new Uint32Array(n), cos=new Float64Array(n/2), sin=new Float64Array(n/2);
-  for(let i=0;i<n;i++){let r=0,x=i;for(let b=0;b<lv;b++){r=(r<<1)|(x&1);x>>=1}rev[i]=r}
-  for(let i=0;i<n/2;i++){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=Math.sin(2*Math.PI*i/n)}
-  return function(re,im,inv){
-    for(let i=0;i<n;i++){const j=rev[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
-    for(let size=2;size<=n;size<<=1){
-      const half=size>>1, step=n/size;
-      for(let i=0;i<n;i+=size){
-        for(let j=0,k=0;j<half;j++,k+=step){
-          const wr=cos[k], wi=inv?sin[k]:-sin[k];
-          const a=i+j, b=a+half;
-          const tr=re[b]*wr-im[b]*wi, ti=re[b]*wi+im[b]*wr;
-          re[b]=re[a]-tr; im[b]=im[a]-ti; re[a]+=tr; im[a]+=ti;
-        }
-      }
-    }
-    if(inv){for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}}
-  };
-}
-function makeChirp(sr,f0,f1,sec){
-  const L=Math.round(sec*sr), c=new Float32Array(L), T=L/sr;
-  for(let i=0;i<L;i++){const t=i/sr;const w=0.5-0.5*Math.cos(2*Math.PI*i/(L-1));c[i]=w*Math.sin(2*Math.PI*(f0*t+(f1-f0)/(2*T)*t*t))}
-  return c;
-}
-function makeProcessor(sr,P,chirp,maxDist,rows){
-  const fft=makeFFT(P), cr=new Float64Array(P), ci=new Float64Array(P);
-  for(let i=0;i<chirp.length;i++)cr[i]=chirp[i];
-  fft(cr,ci,false);
-  const xr=new Float64Array(P), xi=new Float64Array(P), env=new Float64Array(P);
-  const maxLag=Math.min(P-1,Math.ceil(2*maxDist/343*sr));
-  const bg=new Float64Array(rows); let bgReady=0;
-  return function(frame){
-    for(let i=0;i<P;i++){xr[i]=frame[i];xi[i]=0}
-    fft(xr,xi,false);
-    for(let i=0;i<P;i++){const a=xr[i],b=xi[i],c=cr[i],d=-ci[i];xr[i]=a*c-b*d;xi[i]=a*d+b*c}
-    fft(xr,xi,true);
-    let k0=0,pk=0,sum=0;
-    for(let i=0;i<P;i++){const v=Math.abs(xr[i]);env[i]=v;sum+=v;if(v>pk){pk=v;k0=i}}
-    const snr=sum>0?pk/(sum/P):0;
-    const prof=new Float64Array(rows);
-    for(let r=0;r<rows;r++){
-      const a=Math.floor(r*maxLag/rows), b=Math.max(a+1,Math.floor((r+1)*maxLag/rows));
-      let m=0;for(let i=a;i<b;i++){const v=env[(k0+i)%P];if(v>m)m=v}
-      prof[r]=pk>0?m/pk:0;
-    }
-    const diff=new Float64Array(rows);
-    const k=bgReady<20?0.3:0.03;
-    for(let r=0;r<rows;r++){diff[r]=Math.abs(prof[r]-bg[r]);bg[r]+=k*(prof[r]-bg[r])}
-    bgReady++;
-    return {prof,diff,bg:bg.slice(),peak:pk,snr,k0,metersPerRow:maxDist/rows};
-  };
-}
-function findEchoes(prof,mpr,minM,count){
-  const out=[], start=Math.ceil(minM/mpr);
-  for(let r=Math.max(1,start);r<prof.length-1;r++){
-    if(prof[r]>prof[r-1]&&prof[r]>=prof[r+1]&&prof[r]>0.02)out.push([prof[r],(r+0.5)*mpr]);
-  }
-  out.sort((a,b)=>b[0]-a[0]);
-  return out.slice(0,count).map(e=>e[1]).sort((a,b)=>a-b);
-}
-/*ENDDSP*/
-
 const $=id=>document.getElementById(id);
-const env=$('env'),mov=$('mov'),prof=$('prof');
-const ex=env.getContext('2d'),mx=mov.getContext('2d'),px=prof.getContext('2d');
-const MAXD=4, ROWS=200, G=44;
-const lut=[];
-for(let i=0;i<256;i++){
-  const t=i/255;
-  const r=t<0.5?Math.round(13+t*2*(232-13)):Math.round(232+(t-0.5)*2*(255-232));
-  const g=t<0.5?Math.round(15+t*2*(37-15)):Math.round(37+(t-0.5)*2*(244-37));
-  const b=t<0.5?Math.round(17+t*2*(26-17)):Math.round(26+(t-0.5)*2*(245-26));
-  lut.push([r,g,b]);
-}
-function gutter(c,ctx){
-  ctx.fillStyle='#0d0f11';ctx.fillRect(0,0,c.width,c.height);
-  ctx.fillStyle='#98a2ab';ctx.font='13px Inter,system-ui,sans-serif';ctx.textBaseline='middle';
-  for(let m=0;m<=MAXD;m++){
-    const y=Math.min(c.height-8,Math.max(8,m/MAXD*c.height));
-    ctx.fillText(m+' m',4,y);
-    ctx.fillStyle='#2e353b';ctx.fillRect(G,Math.round(m/MAXD*c.height),c.width-G,1);ctx.fillStyle='#98a2ab';
+const live=$('live'),lx=live.getContext('2d'),heli=$('heli'),hx=heli.getContext('2d');
+const CAP=120000,LIVE_S=20,ROWS=15,ROW_S=60;
+const T=new Float64Array(CAP),Z=new Float32Array(CAP),X=new Float32Array(CAP),Y=new Float32Array(CAP);
+let n=0,head=0,on=false,startMs=0,lock=null;
+let ema=null,sta=0,lta=0,trig=false,evPeak=0,evStart=0,warm=0;
+const events=[];
+let rateN=0,rateT=0,rate=0;
+
+function push(t,x,y,z){T[head]=t;X[head]=x;Y[head]=y;Z[head]=z;head=(head+1)%CAP;if(n<CAP)n++}
+function idx(k){return (head-n+k+CAP)%CAP}
+
+function onMotion(e){
+  const now=Date.now();
+  let a=e.accelerationIncludingGravity,g=true;
+  if(!a||a.x===null){a=e.acceleration;g=false}
+  if(!a||a.x===null)return;
+  const raw=[a.x||0,a.y||0,a.z||0];
+  if(!ema)ema=raw.slice();
+  const v=[];
+  for(let i=0;i<3;i++){ema[i]+=0.02*(raw[i]-ema[i]);v.push((raw[i]-ema[i])/9.80665*1000)}
+  push(now,v[0],v[1],v[2]);
+  rateN++;if(now-rateT>=1000){rate=Math.round(rateN*1000/(now-rateT||1));rateN=0;rateT=now}
+  const m=Math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+  const dt=Math.max(0.005,Math.min(0.1,(e.interval>1?e.interval/1000:e.interval)||1/60));
+  sta+=(m-sta)*Math.min(1,dt/0.3);
+  lta+=(m-lta)*Math.min(1,dt/10);
+  warm+=dt;
+  const thr=+$('thr').value;
+  if(warm>3){
+    const ratio=sta/Math.max(lta,0.02);
+    if(!trig&&ratio>thr&&sta>0.05){trig=true;evStart=now;evPeak=m}
+    else if(trig){
+      if(m>evPeak)evPeak=m;
+      if(ratio<1.5||now-evStart>20000){trig=false;addEvent(evStart,now,evPeak)}
+    }
   }
 }
-gutter(env,ex);gutter(mov,mx);
-function column(c,ctx,vals,lo,hi){
-  ctx.drawImage(c,G+1,0,c.width-G-1,c.height,G,0,c.width-G-1,c.height);
-  const H=c.height, img=ctx.createImageData(1,H);
-  for(let y=0;y<H;y++){
-    const r=Math.min(vals.length-1,Math.floor(y/H*vals.length));
-    const db=20*Math.log10(vals[r]+1e-7);
-    const t=Math.max(0,Math.min(1,(db-lo)/(hi-lo)));
-    const [R,Gc,B]=lut[Math.round(t*255)];
-    img.data[y*4]=R;img.data[y*4+1]=Gc;img.data[y*4+2]=B;img.data[y*4+3]=255;
-  }
-  ctx.putImageData(img,c.width-1,0);
-}
-function drawProfile(p,bg){
-  const W=prof.width,H=prof.height;
-  px.fillStyle='#0d0f11';px.fillRect(0,0,W,H);
-  px.strokeStyle='#2e353b';px.fillStyle='#98a2ab';px.font='12px Inter,system-ui,sans-serif';px.textBaseline='bottom';
-  for(let m=0;m<=MAXD;m++){const x=m/MAXD*(W-1);px.beginPath();px.moveTo(x,0);px.lineTo(x,H-16);px.stroke();px.fillText(m+' m',Math.min(W-26,x+2),H-1)}
-  const line=(arr,col,w)=>{px.strokeStyle=col;px.lineWidth=w;px.beginPath();
-    for(let i=0;i<arr.length;i++){const db=20*Math.log10(arr[i]+1e-7);const t=Math.max(0,Math.min(1,(db+50)/50));
-      const x=i/(arr.length-1)*(W-1),y=(H-18)*(1-t)+1;i?px.lineTo(x,y):px.moveTo(x,y)}px.stroke()};
-  line(bg,'#5b6670',1);line(p,'#e8251a',2);
+function addEvent(s,e,p){
+  events.unshift({s,e,p});if(events.length>200)events.pop();
+  $('cnt').textContent=events.length;
+  const ul=$('events');ul.textContent='';
+  const maxP=Math.max(...events.map(x=>x.p));
+  events.slice(0,10).forEach(ev=>{
+    const li=document.createElement('li');if(ev.p>=maxP*0.6)li.className='big';
+    const b=document.createElement('b');b.textContent=new Date(ev.s).toLocaleTimeString('tr-TR');
+    const sp=document.createElement('span');sp.textContent=ev.p.toFixed(1).replace('.',',')+' mg · '+((ev.e-ev.s)/1000).toFixed(1).replace('.',',')+' sn';
+    li.append(b,sp);ul.appendChild(li);
+  });
 }
 
-let ac=null,stream=null,src=null,node=null,gain=null,proc=null,acc=null,accN=0,P=4096,frames=0,lastT=0,run=false,micRms=0;
-const radar=$('radar'),rx=radar.getContext('2d');
-const AB=72, RB=100, MINR=0.4;
-let mapOn=false,heading=null,motion='',lastHead=null,lastHeadT=0;
-const gridVal=new Float64Array(AB*RB),gridT=new Float64Array(AB);
-const FADE0=6000,FADE1=12000,ALPHA=0.5;
-const RW=radar.width,RH=radar.height,RC=RW/2,RR=RC-28;
-const pixA=new Int16Array(RW*RH),pixR=new Int16Array(RW*RH);
-for(let y=0;y<RH;y++)for(let x=0;x<RW;x++){
-  const dx=x-RC,dy=y-RC,d=Math.sqrt(dx*dx+dy*dy),i=y*RW+x;
-  if(d>RR){pixA[i]=-1;continue}
-  let ang=Math.atan2(dx,-dy)*180/Math.PI;if(ang<0)ang+=360;
-  pixA[i]=Math.floor(ang/360*AB)%AB;pixR[i]=Math.min(RB-1,Math.floor(d/RR*RB));
+function scaleFor(maxAbs){
+  const s=+$('scale').value;
+  if(s>0)return s;
+  return Math.max(1,maxAbs*1.15);
 }
-function onOri(e){
-  let h=null;
-  if(typeof e.webkitCompassHeading==='number')h=e.webkitCompassHeading;
-  else if(typeof e.alpha==='number')h=360-e.alpha;
-  if(h===null)return;
-  h=(h+180)%360;
-  const now=performance.now();
-  if(lastHead!==null&&now>lastHeadT){
-    const dd=Math.abs(((h-lastHead+540)%360)-180),rate=dd/((now-lastHeadT)/1000);
-    motion=rate>150?'fast':'';
+function drawLive(){
+  const W=live.width,H=live.height,now=Date.now(),t0=now-LIVE_S*1000;
+  lx.fillStyle='#0d0f11';lx.fillRect(0,0,W,H);
+  let mx=0,first=-1;
+  for(let k=n-1;k>=0;k--){const i=idx(k);if(T[i]<t0){first=k+1;break}const a=Math.abs(Z[i]);if(a>mx)mx=a;first=k}
+  if(first<0)first=0;
+  const fs=scaleFor(mx),cy=H/2,sy=(H/2-10)/fs;
+  lx.strokeStyle='#2e353b';lx.lineWidth=1;lx.fillStyle='#98a2ab';lx.font='14px Inter,system-ui,sans-serif';
+  for(let s=0;s<=LIVE_S;s+=5){const x=W-(s/LIVE_S)*W;lx.beginPath();lx.moveTo(x,0);lx.lineTo(x,H);lx.stroke();if(s)lx.fillText('-'+s+' sn',x+4,H-8)}
+  lx.beginPath();lx.moveTo(0,cy);lx.lineTo(W,cy);lx.stroke();
+  lx.fillText('+'+fmt(fs)+' mg',6,18);lx.fillText('-'+fmt(fs)+' mg',6,H-26);
+  const trace=(arr,col,w)=>{lx.strokeStyle=col;lx.lineWidth=w;lx.beginPath();let st=false;
+    for(let k=first;k<n;k++){const i=idx(k);const x=(T[i]-t0)/(LIVE_S*1000)*W;const y=cy-Math.max(-fs,Math.min(fs,arr[i]))*sy;st?lx.lineTo(x,y):(lx.moveTo(x,y),st=true)}lx.stroke()};
+  trace(X,'rgba(213,219,224,.25)',1);trace(Y,'rgba(213,219,224,.25)',1);trace(Z,'#e8251a',2);
+  // stats
+  let q=0,c=0;for(let k=n-1;k>=0;k--){const i=idx(k);if(T[i]<now-1000)break;q+=Z[i]*Z[i]+X[i]*X[i]+Y[i]*Y[i];c++}
+  $('lvl').textContent=c?fmt(Math.sqrt(q/c)):'-';
+  $('pk').textContent=n?fmt(mx):'-';
+  $('hz').textContent=rate||'-';
+  return fs;
+}
+function fmt(v){return (v>=10?v.toFixed(0):v.toFixed(1)).replace('.',',')}
+function drawHeli(liveScale){
+  const W=heli.width,H=heli.height,G=64,rowH=(H-16)/ROWS,now=Date.now();
+  hx.fillStyle='#f4f1ea';hx.fillRect(0,0,W,H);
+  const curMin=Math.floor(now/60000)*60000;
+  const fs=(+$('scale').value)||Math.max(1,liveScale);
+  const amp=rowH*0.9/fs;
+  hx.font='13px Inter,system-ui,sans-serif';hx.textBaseline='middle';
+  for(let r=0;r<ROWS;r++){
+    const m0=curMin-(ROWS-1-r)*60000,cy=8+rowH*(r+0.5);
+    hx.strokeStyle='#ddd8cc';hx.lineWidth=1;hx.beginPath();hx.moveTo(G,cy);hx.lineTo(W,cy);hx.stroke();
+    hx.fillStyle='#6b6f73';hx.fillText(new Date(m0).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}),6,cy);
+    hx.strokeStyle=r%2?'#1b1d1f':'#2b4a6f';hx.lineWidth=1.2;hx.beginPath();let st=false;
+    for(let k=0;k<n;k++){const i=idx(k);if(T[i]<m0||T[i]>=m0+60000)continue;
+      const x=G+(T[i]-m0)/60000*(W-G-8);const y=cy-Math.max(-fs*1.6,Math.min(fs*1.6,Z[i]))*amp;
+      st?hx.lineTo(x,y):(hx.moveTo(x,y),st=true)}
+    hx.stroke();
+    for(const ev of events){if(ev.s>=m0&&ev.s<m0+60000){const x=G+(ev.s-m0)/60000*(W-G-8);hx.fillStyle='#e8251a';hx.beginPath();hx.arc(x,cy-rowH*0.42,4,0,Math.PI*2);hx.fill()}}
   }
-  lastHead=h;lastHeadT=now;heading=h;
+  hx.fillStyle='#6b6f73';hx.textBaseline='alphabetic';
+  for(let s=0;s<=60;s+=10){const x=G+s/60*(W-G-8);hx.fillText(s+' sn',Math.min(W-36,x-6),H-2)}
 }
-async function mapStart(){
-  try{
-    if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){
-      const r=await DeviceOrientationEvent.requestPermission();
-      if(r!=='granted'){setStatus('Yön izni verilmedi; harita yönleri bilemez.',true);return}
-    }
-  }catch(e){}
-  window.addEventListener('deviceorientation',onOri);
-  mapOn=true;$('mapgo').textContent='Harita açık';$('mapgo').disabled=true;
-  if(!run)await start();
-  setTimeout(()=>{if(heading===null)setStatus('Telefonun yön sensörü okunamıyor. Harita için telefonla Safari üzerinden aç.',true)},3000);
-}
-function mapClear(){gridVal.fill(0);gridT.fill(0);drawRadar()}
-function mapAdd(prof,now){
-  now=now||performance.now();
-  if(heading===null)return 'nohead';
-  const a=Math.floor(heading/360*AB)%AB,fresh=now-gridT[a]>FADE1;
-  for(let r=0;r<RB;r++){
-    const i0=Math.floor(r*prof.length/RB),i1=Math.max(i0+1,Math.floor((r+1)*prof.length/RB));
-    let m=0;for(let i=i0;i<i1;i++)if(prof[i]>m)m=prof[i];
-    const k=a*RB+r;gridVal[k]=fresh?m:gridVal[k]+ALPHA*(m-gridVal[k]);
-  }
-  gridT[a]=now;
-  return motion==='fast'?'fast':'ok';
-}
-function drawRadar(now){
-  now=now||performance.now();
-  const w=new Float64Array(AB);
-  for(let a=0;a<AB;a++){const age=now-gridT[a];w[a]=gridT[a]===0?0:age<FADE0?1:age>FADE1?0:1-(age-FADE0)/(FADE1-FADE0)}
-  const avg=new Float64Array(AB*RB),minRow=Math.ceil(MINR/MAXD*RB);
-  let top=-200;
-  for(let a=0;a<AB;a++){
-    for(let r=0;r<RB;r++){
-      let s=0,c=0;
-      for(let k=-1;k<=1;k++){const aa=(a+k+AB)%AB;if(w[aa]>0){const f=k?0.5:1;s+=gridVal[aa*RB+r]*f;c+=f}}
-      const v=c?s/c:0;avg[a*RB+r]=v;
-      if(w[a]>0&&r>=minRow){const db=20*Math.log10(v+1e-7);if(db>top)top=db}
-    }
-  }
-  const lo=top-30,img=rx.createImageData(RW,RH),d=img.data;
-  const rowMean=new Float64Array(RB);let na=0;
-  for(let a=0;a<AB;a++)if(w[a]>0){na++;for(let r=0;r<RB;r++)rowMean[r]+=avg[a*RB+r]}
-  if(na)for(let r=0;r<RB;r++)rowMean[r]/=na;
-  for(let i=0;i<RW*RH;i++){
-    const a=pixA[i],o=i*4;
-    if(a<0){d[o]=22;d[o+1]=25;d[o+2]=28;d[o+3]=255;continue}
-    const wa=Math.max(w[a],w[(a+1)%AB]*0.5,w[(a+AB-1)%AB]*0.5);
-    if(wa<=0){d[o]=31;d[o+1]=36;d[o+2]=40;d[o+3]=255;continue}
-    const r=pixR[i];let t=0;
-    if(r>=minRow){
-      const v=avg[a*RB+r],db=20*Math.log10(v+1e-7);
-      const strong=Math.max(0,Math.min(1,(db-lo)/(top-lo)));
-      const ratio=rowMean[r]>0?v/rowMean[r]:1;
-      const dir=na>=AB/4?Math.max(0,Math.min(1,Math.log(Math.max(ratio,1e-9))/Math.log(2.5))):strong;
-      t=dir*Math.sqrt(strong)*wa;
-    }
-    const c=lut[Math.round(t*255)];
-    d[o]=Math.round(c[0]*wa+31*(1-wa));d[o+1]=Math.round(c[1]*wa+36*(1-wa));d[o+2]=Math.round(c[2]*wa+40*(1-wa));d[o+3]=255;
-  }
-  rx.putImageData(img,0,0);
-  rx.strokeStyle='rgba(213,219,224,.35)';rx.fillStyle='#d5dbe0';rx.font='14px Inter,system-ui,sans-serif';rx.lineWidth=1;
-  for(let m=1;m<=MAXD;m++){const rr=m/MAXD*RR;rx.beginPath();rx.arc(RC,RC,rr,0,Math.PI*2);rx.stroke();rx.fillText(m+' m',RC+4,RC-rr+16)}
-  rx.fillText('K',RC-5,20);
-  rx.fillStyle='#f2f4f5';rx.beginPath();rx.arc(RC,RC,6,0,Math.PI*2);rx.fill();
-  if(heading!==null){
-    const t=heading*Math.PI/180;rx.strokeStyle='#e8251a';rx.lineWidth=3;
-    rx.beginPath();rx.moveTo(RC,RC);rx.lineTo(RC+Math.sin(t)*RR,RC-Math.cos(t)*RR);rx.stroke();
-  }
-  $('cover').textContent='Son 12 saniyede taranan yön: %'+Math.round(na/AB*100);
-}
-function mapNote(st){
-  const el=$('mapst');if(!el)return;
-  el.textContent=st==='fast'?'Çok hızlı dönüyorsun; yavaşlarsan harita daha net olur.':st==='nohead'?'Yön bilgisi bekleniyor.':'Tarıyor.';
-  el.style.color=st==='ok'?'var(--steel)':'#ff8a80';
-}
-drawRadar();
-async function listMics(st){
-  try{
-    const sel=$('mic'),cur=st&&st.getAudioTracks()[0]?st.getAudioTracks()[0].getSettings().deviceId:sel.value;
-    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
-    sel.textContent='';
-    devs.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Mikrofon '+(i+1));if(d.deviceId===cur)o.selected=true;sel.appendChild(o)});
-    if(!devs.length){const o=document.createElement('option');o.value='';o.textContent='Mikrofon bulunamadı';sel.appendChild(o)}
-  }catch(e){}
+let frame=0;
+function loop(){
+  if(!on)return;
+  const fs=drawLive();
+  if(frame++%15===0)drawHeli(fs);
+  requestAnimationFrame(loop);
 }
 function setStatus(t,err){const s=$('status');s.textContent=t;s.className=err?'err':''}
-
 async function start(){
   try{
-    try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-    ac=new (window.AudioContext||window.webkitAudioContext)();
-    try{await ac.resume()}catch(e){}
-    const sr=ac.sampleRate;
-    P=sr>50000?8192:4096;
-    const hi=$('mode').value==='hi';
-    const f0=hi?Math.min(17000,sr/2-3000):2000, f1=hi?Math.min(19800,sr/2-500):9000;
-    const chirp=makeChirp(sr,f0,f1,0.004);
-    const want=$('mic').value;
-    const cons={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
-    if(want)cons.deviceId={exact:want};
-    stream=await navigator.mediaDevices.getUserMedia({audio:cons});
-    await listMics(stream);
-    const buf=ac.createBuffer(1,P,sr);buf.getChannelData(0).set(chirp);
-    src=ac.createBufferSource();src.buffer=buf;src.loop=true;
-    gain=ac.createGain();gain.gain.value=+$('vol').value;
-    src.connect(gain).connect(ac.destination);
-    const mic=ac.createMediaStreamSource(stream);
-    node=ac.createScriptProcessor(4096,1,1);
-    const mute=ac.createGain();mute.gain.value=0;
-    mic.connect(node);node.connect(mute).connect(ac.destination);
-    proc=makeProcessor(sr,P,chirp,MAXD,ROWS);
-    acc=new Float32Array(P*4);accN=0;frames=0;lastT=performance.now();
-    node.onaudioprocess=e=>{
-      const d=e.inputBuffer.getChannelData(0);
-      let q=0;for(let i=0;i<d.length;i++)q+=d[i]*d[i];
-      micRms=Math.sqrt(q/d.length);
-      if(accN+d.length>acc.length)accN=0;
-      acc.set(d,accN);accN+=d.length;
-      while(accN>=P){
-        const f=acc.slice(0,P);acc.copyWithin(0,P,accN);accN-=P;
-        handle(proc(f));
-      }
-    };
-    src.start();run=true;
-    $('start').disabled=true;$('stop').disabled=false;$('snap').disabled=false;$('mode').disabled=true;
-    setStatus('Dinleniyor. İlk birkaç saniye hareketsiz kal.');
-  }catch(err){
-    setStatus('Başlatılamadı: '+(err&&err.name==='NotAllowedError'?'mikrofon izni verilmedi.':err&&err.name==='NotFoundError'?'mikrofon bulunamadı.':(err&&err.message||err)),true);
-    stop();
-  }
+    if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function'){
+      const r=await DeviceMotionEvent.requestPermission();
+      if(r!=='granted'){setStatus('Hareket sensörü izni verilmedi. Safari ayarlarından "Hareket ve Yön Erişimi"ni açıp sayfayı yenile.',true);return}
+    }
+  }catch(e){setStatus('İzin istenemedi: '+(e.message||e),true);return}
+  window.addEventListener('devicemotion',onMotion);
+  try{if(navigator.wakeLock)lock=await navigator.wakeLock.request('screen')}catch(e){}
+  on=true;startMs=Date.now();rateT=startMs;warm=0;ema=null;
+  $('start').disabled=true;$('stop').disabled=false;$('snap').disabled=false;
+  setStatus('Ölçüyor. İlk 3 saniye telefona dokunma; sensör sakin hali öğreniyor.');
+  setTimeout(()=>{if(on&&n===0)setStatus('Sensörden veri gelmiyor. Bu sayfayı telefonda Safari ile aç; bilgisayarlarda hareket sensörü yoktur.',true);else if(on)setStatus('Ölçüyor.')},3500);
+  requestAnimationFrame(loop);
 }
 function stop(){
-  run=false;
-  try{src&&src.stop()}catch(e){}
-  try{node&&(node.onaudioprocess=null)}catch(e){}
-  try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
-  try{ac&&ac.close()}catch(e){}
-  ac=stream=src=node=null;
-  $('start').disabled=false;$('stop').disabled=true;$('mode').disabled=false;
-}
-function handle(r){
-  frames++;
-  if(mapOn){const st=r.snr>=10?mapAdd(r.prof):'weak';if(st!=='weak')mapNote(st);if(frames%2===0)drawRadar()}
-  column(env,ex,r.prof,-45,0);
-  column(mov,mx,r.diff,-55,-15);
-  drawProfile(r.prof,r.bg);
-  let m=0;const s=Math.ceil(0.4/r.metersPerRow);
-  for(let i=s;i<r.diff.length;i++)m+=r.diff[i];
-  const lvl=Math.min(100,Math.round(m*150));
-  $('lvl').style.width=lvl+'%';
-  if(frames%4===0){
-    const ok=r.snr>=10;
-    const db=20*Math.log10(micRms+1e-9);
-    $('micdb').textContent=micRms>0?Math.round(db)+' dB':'sessiz';
-    $('miclvl').style.width=Math.max(0,Math.min(100,(db+80)/80*100))+'%';
-    $('snr').textContent=r.snr.toFixed(1).replace('.',',');
-    const ul=$('echoes');ul.textContent='';
-    const e=ok?findEchoes(r.prof,r.metersPerRow,0.35,4):[];
-    if(!e.length){const li=document.createElement('li');li.textContent=ok?'belirgin yansıma yok':'sinyal zayıf, ölçüm yok';ul.appendChild(li)}
-    e.forEach(d=>{const li=document.createElement('li');li.textContent=d.toFixed(2).replace('.',',')+' m';ul.appendChild(li)});
-    const now=performance.now();$('rate').firstChild.nodeValue=Math.round(4000/(now-lastT));lastT=now;
-    if(micRms<1e-4)setStatus('Mikrofondan neredeyse hiç ses gelmiyor. Doğru mikrofonu seç ya da Windows ses ayarlarında mikrofonun açık olduğunu kontrol et.',true);
-    else if(!ok)setStatus('Mikrofon çalışıyor ama hoparlörün "tık" sesini duymuyor. Sesi aç, hoparlörü mikrofona yaklaştır ya da duyulabilir moda geç.',true);
-    else if(frames>40)setStatus('Çalışıyor. Önünde ileri geri hareket et.');
-    else setStatus('Dinleniyor. İlk birkaç saniye hareketsiz kal.');
-  }
+  on=false;window.removeEventListener('devicemotion',onMotion);
+  try{lock&&lock.release()}catch(e){}lock=null;
+  $('start').disabled=false;$('stop').disabled=true;setStatus('Durduruldu. Kayıt ekranda duruyor.');
 }
 function snap(){
-  const W=1400,H=780,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
-  x.fillStyle='#16191c';x.fillRect(0,0,W,H);
-  x.fillStyle='#f2f4f5';x.font='700 34px "Inter Tight",Inter,sans-serif';x.fillText('Sonar: odanın yankı haritası',32,56);
-  x.fillStyle='#98a2ab';x.font='16px Inter,sans-serif';x.fillText(new Date().toLocaleString('tr-TR'),32,84);
-  x.font='600 18px Inter,sans-serif';x.fillStyle='#f2f4f5';
-  if(mapOn){
-    x.fillText('Radar haritası (ortası sen, halkalar 1 m arayla)',32,124);x.drawImage(radar,32,136,620,620);
-    x.fillText('Zaman ekranı',690,124);x.drawImage(env,690,136,680,291);
-    x.fillText('Şu anki yankı profili',690,470);x.drawImage(prof,690,482,680,283);
-  }else{
-    x.fillText('Ortam (yankılar)',32,124);x.fillText('Hareket',960,124);
-    x.drawImage(env,32,136,900,386);x.drawImage(mov,960,136,408,340);x.drawImage(prof,960,500,408,170);
-    x.fillStyle='#98a2ab';x.font='15px Inter,sans-serif';
-    x.fillText('Dikey: uzaklık (üst 0 m, alt '+MAXD+' m).  Yatay: zaman, sağ taraf en yeni an.',32,560);
-  }
-  const a=document.createElement('a');a.download='sonar-'+Date.now()+'.png';a.href=c.toDataURL('image/png');a.click();
+  const c=document.createElement('canvas');c.width=1000;c.height=1060;const x=c.getContext('2d');
+  x.fillStyle='#16191c';x.fillRect(0,0,1000,1060);
+  x.fillStyle='#f2f4f5';x.font='700 30px "Inter Tight",Inter,sans-serif';x.fillText('Telefon sismografı',20,44);
+  x.fillStyle='#98a2ab';x.font='15px Inter,sans-serif';x.fillText(new Date().toLocaleString('tr-TR')+' · yakalanan olay: '+events.length,20,70);
+  x.drawImage(live,0,88,1000,300);x.drawImage(heli,0,400,1000,620);
+  const url=c.toDataURL('image/png'),a=document.createElement('a');a.download='sismograf-'+Date.now()+'.png';a.href=url;a.click();
 }
 $('start').addEventListener('click',start);
-$('mapgo').addEventListener('click',mapStart);
-$('mapclr').addEventListener('click',mapClear);
-$('stop').addEventListener('click',()=>{stop();setStatus('Durduruldu.')});
+$('stop').addEventListener('click',stop);
 $('snap').addEventListener('click',snap);
-$('vol').addEventListener('input',()=>{if(gain)gain.gain.value=+$('vol').value});
-$('mic').addEventListener('change',()=>{if(run){stop();start()}});
+document.addEventListener('visibilitychange',async()=>{if(on&&document.visibilityState==='visible'&&navigator.wakeLock){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}});
+drawLive();drawHeli(1);
 }
 </script>
 </body>
